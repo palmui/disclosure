@@ -12,6 +12,7 @@ test('native binding updates accessibility state, restores focus and cleans up',
   const root = new Element(), trigger = new Element(), panel = new Element(), child = {}
   root.contains = el => el === trigger || el === panel
   panel.id = 'panel'; panel.ownerDocument = {activeElement:child}; panel.contains = el => el === child
+  trigger.contains = () => false
   trigger.focus = () => { panel.ownerDocument.activeElement = trigger }
   const changes = []
   const binding = mountCollapsible(root,trigger,panel,{open:true,onChange:open=>changes.push(open)})
