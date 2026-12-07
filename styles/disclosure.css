@@ -1,0 +1,104 @@
+.palm-ui-accordion {
+  display: grid;
+  gap: var(--palm-space-2);
+}
+
+.palm-ui-collapsible {
+  min-inline-size: 0;
+  border-radius: var(--palm-radius-control);
+  background: var(--palm-color-bg-field-page);
+  color: var(--palm-color-text-primary);
+}
+
+.palm-ui-disclosure__heading { margin: 0; }
+
+.palm-ui-disclosure__trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--palm-space-3);
+  inline-size: 100%;
+  min-block-size: var(--palm-control-height);
+  padding: var(--palm-space-2) var(--palm-space-4);
+  border: 0;
+  border-radius: var(--palm-radius-control);
+  color: inherit;
+  background: transparent;
+  text-align: start;
+  font: var(--palm-font-weight-medium) var(--palm-font-size-md)/var(--palm-font-leading-body) var(--palm-font-family-sans);
+}
+
+.palm-ui-disclosure__trigger:not(:disabled):hover { background: var(--palm-color-bg-hover); }
+.palm-ui-disclosure__trigger:disabled { color: var(--palm-color-text-muted); opacity: .65; }
+.palm-ui-disclosure__trigger:focus-visible { outline: 2px solid var(--palm-color-focus); outline-offset: -2px; }
+.palm-ui-disclosure__indicator-frame { display: grid; place-items: center; flex: none; color: var(--palm-color-text-muted); }
+.palm-ui-collapsible[data-open] > .palm-ui-disclosure__heading .palm-ui-disclosure__chevron { transform: rotate(180deg); }
+.palm-ui-collapsible[data-open] > .palm-ui-disclosure__heading .palm-ui-disclosure__plus { transform: rotate(45deg); }
+
+.palm-ui-disclosure__panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+}
+
+.palm-ui-collapsible[data-open] > .palm-ui-disclosure__panel {
+  grid-template-rows: 1fr;
+  visibility: visible;
+}
+
+.palm-ui-disclosure__clip { min-block-size: 0; overflow: hidden; }
+.palm-ui-disclosure__content { padding: var(--palm-space-2) var(--palm-space-4) var(--palm-space-4); color: var(--palm-color-text-muted); overflow-wrap: anywhere; }
+
+.palm-ui-accordion:is([data-variant="divided"], [data-variant="plus"], [data-variant="circular"]) { gap: 0; }
+.palm-ui-accordion:is([data-variant="divided"], [data-variant="plus"], [data-variant="circular"]) > .palm-ui-collapsible {
+  border-radius: 0;
+  background: transparent;
+}
+
+.palm-ui-accordion:is([data-variant="divided"], [data-variant="plus"]) > .palm-ui-collapsible { padding-block: var(--palm-space-1); }
+
+.palm-ui-accordion:is([data-variant="divided"], [data-variant="plus"]) > .palm-ui-collapsible > .palm-ui-disclosure__heading > .palm-ui-disclosure__trigger {
+  min-block-size: max(var(--palm-control-height), var(--palm-control-height-md));
+  overflow-wrap: anywhere;
+}
+
+.palm-ui-accordion:is([data-variant="plus"], [data-variant="circular"]) > .palm-ui-collapsible > .palm-ui-disclosure__heading > .palm-ui-disclosure__trigger:hover {
+  background: transparent;
+}
+
+.palm-ui-accordion[data-variant="circular"] > .palm-ui-collapsible:not(:last-child) {
+  border-block-end: 1px solid var(--palm-color-border-subtle);
+}
+
+.palm-ui-accordion[data-variant="circular"] > .palm-ui-collapsible > .palm-ui-disclosure__heading > .palm-ui-disclosure__trigger {
+  min-block-size: var(--palm-control-height-lg);
+  padding-inline: 0;
+  overflow-wrap: anywhere;
+}
+
+.palm-ui-accordion[data-variant="circular"] > .palm-ui-collapsible > .palm-ui-disclosure__heading .palm-ui-disclosure__indicator-frame {
+  inline-size: var(--palm-control-height-sm);
+  block-size: var(--palm-control-height-sm);
+  border-radius: 50%;
+  background: var(--palm-color-bg-row-hover);
+}
+
+.palm-ui-accordion[data-variant="circular"] > .palm-ui-collapsible > .palm-ui-disclosure__heading .palm-ui-disclosure__trigger:not(:disabled):hover .palm-ui-disclosure__indicator-frame {
+  background: var(--palm-color-bg-hover);
+  color: var(--palm-color-text-primary);
+}
+
+.palm-ui-accordion[data-variant="circular"] > .palm-ui-collapsible > .palm-ui-disclosure__panel > .palm-ui-disclosure__clip > .palm-ui-disclosure__content {
+  padding-inline: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .palm-ui-collapsible[data-animate] > .palm-ui-disclosure__panel {
+    transition: grid-template-rows var(--palm-motion-duration-normal) var(--palm-motion-easing-standard), visibility 0s var(--palm-motion-duration-normal);
+  }
+
+  .palm-ui-collapsible[data-animate][data-open] > .palm-ui-disclosure__panel { transition-delay: 0s; }
+  .palm-ui-collapsible[data-animate] > .palm-ui-disclosure__heading .palm-ui-disclosure__indicator {
+    transition: transform var(--palm-motion-duration-normal) var(--palm-motion-easing-standard);
+  }
+}
