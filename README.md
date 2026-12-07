@@ -1,6 +1,6 @@
 # @palmui/disclosure
 
-Accordion state helpers and a native Collapsible binding with ARIA, inert panels, focus restoration and explicit cleanup. Supply a root, a native button, and a panel with a unique id using the Palm disclosure classes; import `@palmui/disclosure/styles.css` after tokens and styles. The binding does not construct markup or override application rendering. The Vue adapter retains animated panel markup and controlled model ownership.
+Accordion state helpers and native Accordion and Collapsible bindings with ARIA, inert panels, focus restoration and explicit cleanup. Supply a root, a native button, and a panel with a unique id using the Palm disclosure classes; import `@palmui/disclosure/styles.css` after tokens and styles. The binding does not construct markup or override application rendering. The Vue adapter retains animated panel markup and controlled model ownership.
 
 ```ts
 import { mountCollapsible, updateAccordion } from '@palmui/disclosure'
@@ -10,3 +10,7 @@ binding.destroy()
 ```
 
 CSS migrated from palmui/palmui.github.io@cba3db0224656edaecef0737e84bd1f5fa418e2e. Run `npm test`.
+
+## Native accordion
+
+`mountAccordion(root, sections, { open: ['general'], multiple: false, onChange })` accepts a fixed list of `{ value, root, trigger, panel }` records for existing Palm markup. Triggers must be native buttons, panel IDs unique, and section roots nonnested within the group. Disabled buttons are skipped. `setOpen()` changes the state without calling `onChange`; `destroy()` removes listeners and leaves the rendered state intact. Use a separate binding for each nested accordion.
