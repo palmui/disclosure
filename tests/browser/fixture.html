@@ -1,0 +1,15 @@
+<!doctype html><html lang="en" data-palm-theme="midnight"><meta charset="utf-8"><title>Disclosure contracts</title><body>
+<div class="palm-ui-accordion" id="root" data-variant="default">
+<div class="palm-ui-collapsible" id="general" data-animate><h3 class="palm-ui-disclosure__heading"><button class="palm-ui-disclosure__trigger" >general</button></h3><div id="general-panel" class="palm-ui-disclosure__panel"><div class="palm-ui-disclosure__clip"><div class="palm-ui-disclosure__content"><input aria-label="general setting"></div></div></div></div>
+<div class="palm-ui-collapsible" id="security" data-animate><h3 class="palm-ui-disclosure__heading"><button class="palm-ui-disclosure__trigger" disabled>security</button></h3><div id="security-panel" class="palm-ui-disclosure__panel"><div class="palm-ui-disclosure__clip"><div class="palm-ui-disclosure__content"><input aria-label="security setting"></div></div></div></div>
+<div class="palm-ui-collapsible" id="history" data-animate><h3 class="palm-ui-disclosure__heading"><button class="palm-ui-disclosure__trigger" >history</button></h3><div id="history-panel" class="palm-ui-disclosure__panel"><div class="palm-ui-disclosure__clip"><div class="palm-ui-disclosure__content"><input aria-label="history setting"></div></div></div></div>
+</div>
+<script type="module">
+import '@palmui/tokens/palm.css'
+import '../../styles/index.css'
+import {mountAccordion} from '../../dist/index.js'
+const root=document.getElementById('root')
+window.changes=[]
+window.accordion=mountAccordion(root,[...root.children].map(host=>({value:host.id,root:host,trigger:host.querySelector('button'),panel:host.querySelector('.palm-ui-disclosure__panel')})),{open:['general'],onChange:value=>changes.push(value)})
+document.body.dataset.ready='true'
+</script></body></html>

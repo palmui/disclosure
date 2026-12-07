@@ -1,0 +1,17 @@
+import {test,expect} from '@playwright/test'
+test.beforeEach(async({page})=>{await page.goto('/tests/browser/fixture.html');await expect(page.locator('body')).toHaveAttribute('data-ready','true')})
+test('accordion coordinates aria state, inertness, focus, disabled controls and cleanup',async({page})=>{
+  const general=page.getByRole('button',{name:'general'}),history=page.getByRole('button',{name:'history'})
+  await expect(general).toHaveAttribute('aria-expanded','true')
+  await expect(page.getByRole('textbox',{name:'general setting'})).toBeVisible()
+  await general.focus();await page.keyboard.press('ArrowDown');await expect(history).toBeFocused()
+  await page.keyboard.press('Enter');await expect(history).toHaveAttribute('aria-expanded','true')
+  await expect(general).toHaveAttribute('aria-expanded','false')
+  expect(await page.locator('#general-panel').evaluate(el=>el.inert)).toBe(true)
+  await page.getByRole('textbox',{name:'history setting'}).focus()
+  await page.evaluate(()=>accordion.setOpen(['general']));await expect(history).toBeFocused()
+  await expect(general).toHaveAttribute('aria-expanded','true')
+  expect(await page.evaluate(()=>changes)).toEqual([['history']])
+  await page.evaluate(()=>{accordion.destroy();accordion.destroy()})
+  await history.click();await expect(history).toHaveAttribute('aria-expanded','false')
+})
