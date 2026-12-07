@@ -2,6 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mountCollapsible } from '../dist/index.js'
 class Element extends EventTarget {
+  tagName='BUTTON'
+  matches(){return !!this.disabled}
+  closest(){return null}
+  hasAttribute(name){return this.attributes.has(name)}
   attributes = new Map()
   setAttribute(name,value) { this.attributes.set(name,value) }
   getAttribute(name) { return this.attributes.get(name) ?? null }

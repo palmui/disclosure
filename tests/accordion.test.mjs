@@ -2,6 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mountAccordion } from '../dist/index.js'
 class Element extends EventTarget {
+  tagName='BUTTON'
+  matches(){return this.disabled}
+  closest(){return null}
+  hasAttribute(name){return this.attributes.has(name)}
   attributes = new Map()
   children = []
   disabled = false
@@ -14,10 +18,12 @@ class Element extends EventTarget {
 }
 function fixture(){
   const root=new Element(), doc={activeElement:null}
+  root.ownerDocument=doc
   const sections=['a','b','c'].map(value=>{
     const host=new Element(), trigger=new Element(), panel=new Element()
     trigger.ownerDocument=panel.ownerDocument=doc
     panel.id=value; host.children=[trigger,panel]; root.children.push(host)
+    host.parentElement=root;trigger.parentElement=panel.parentElement=host;host.ownerDocument=doc
     return {value,root:host,trigger,panel}
   })
   return {root,sections,doc}

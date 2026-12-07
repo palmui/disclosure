@@ -15,3 +15,30 @@ test('accordion coordinates aria state, inertness, focus, disabled controls and 
   await page.evaluate(()=>{accordion.destroy();accordion.destroy()})
   await history.click();await expect(history).toHaveAttribute('aria-expanded','false')
 })
+
+test('accordion publishes a coherent group and avoids stale callbacks after reentrant focus',async({page})=>{
+  const root=page.locator('#root'),general=page.getByRole('button',{name:'general'}),history=page.getByRole('button',{name:'history'})
+  await page.getByRole('textbox',{name:'general setting'}).focus()
+  await page.evaluate(()=>{
+    document.querySelector('#general button').addEventListener('focus',()=>{
+      if(document.querySelector('#history button').getAttribute('aria-expanded')!=='true')throw new Error('Accordion not reconciled')
+      accordion.setOpen(['general'])
+    },{once:true})
+    document.querySelector('#history button').click()
+  })
+  await expect(general).toHaveAttribute('aria-expanded','true')
+  await expect(history).toHaveAttribute('aria-expanded','false')
+  expect(await page.evaluate(()=>changes)).toEqual([])
+})
+test('accordion ignores prevented synthetic clicks and inherited disabled state',async({page})=>{
+  await page.evaluate(()=>{
+    const button=document.querySelector('#history button')
+    button.addEventListener('click',event=>event.preventDefault(),{once:true,capture:true})
+    button.click()
+    const fieldset=document.createElement('fieldset'),section=document.getElementById('history')
+    section.before(fieldset);fieldset.append(section);fieldset.disabled=true
+    button.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}))
+  })
+  await expect(page.getByRole('button',{name:'general'})).toHaveAttribute('aria-expanded','true')
+  expect(await page.evaluate(()=>changes)).toEqual([])
+})
