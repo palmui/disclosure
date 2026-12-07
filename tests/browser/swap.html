@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Swap panel contracts</title></head><body>
+<div class="palm-ui-swap-panel" id="root"><div id="first" class="palm-ui-swap-panel__row"><label>First<input value="100"></label></div><div id="action" class="palm-ui-swap-panel__action"><button type="button" aria-label="Swap">Swap</button></div><div id="second" class="palm-ui-swap-panel__row"><label>Second<input value="125"></label></div></div>
+<script type="module">
+import {mountSwapPanel} from '../../dist/index.js';
+import '../../styles/swap-panel.css';
+const root=document.querySelector('#root'),first=document.querySelector('#first'),second=document.querySelector('#second'),action=document.querySelector('#action'),trigger=action.querySelector('button'),events=[];
+const elements={root,first,action,second,trigger};
+const binding=mountSwapPanel(elements,{onChange:value=>events.push(value)});
+window.api={binding,events,elements,mountSwapPanel};document.body.dataset.ready='true';
+</script></body></html>

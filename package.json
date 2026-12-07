@@ -1,7 +1,7 @@
 {
   "name": "@palmui/disclosure",
   "version": "0.1.0",
-  "description": "Framework-independent accordion and collapsible state and styles",
+  "description": "Framework-independent accordion, collapsible and swap panel state and styles",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -34,7 +34,8 @@
       "default": "./dist/binding.js"
     },
     "./styles.css": "./styles/index.css",
-    "./disclosure.css": "./styles/disclosure.css"
+    "./disclosure.css": "./styles/disclosure.css",
+    "./swap-panel.css": "./styles/swap-panel.css"
   },
   "sideEffects": [
     "**/*.css"

@@ -1,0 +1,98 @@
+import { swapPanelOrder, type SwapPanelPart } from './swap-panel-model.js';
+
+export interface SwapPanelElements {
+  root: HTMLElement;
+  first: HTMLElement;
+  action: HTMLElement;
+  second: HTMLElement;
+  trigger: HTMLButtonElement;
+}
+export interface SwapPanelOptions {
+  swapped?: boolean | undefined;
+  disabled?: boolean | undefined;
+  animate?: boolean | undefined;
+  onChange?: ((swapped:boolean)=>void) | undefined;
+}
+export interface SwapPanelBinding {
+  readonly swapped: boolean;
+  update(options: Partial<SwapPanelOptions>): void;
+  setSwapped(swapped:boolean):void;
+  destroy():void;
+}
+const roots=new WeakSet<HTMLElement>();
+/** Coordinate the caller's existing nodes without replacing their controls or state. */
+export function mountSwapPanel(elements:SwapPanelElements,initial:SwapPanelOptions={}):SwapPanelBinding {
+  const {root,first,action,second,trigger}=elements;
+  const nodes:Record<SwapPanelPart,HTMLElement>={first,action,second};
+  const parts=[first,action,second],unique=new Set(parts);
+  if(roots.has(root)||unique.size!==3||root.children.length!==3||parts.some(node=>node.parentElement!==root)||trigger.tagName!=='BUTTON'||!action.contains(trigger)||trigger===action)throw new TypeError('Expected three distinct direct panel children and a separate native action button');
+  let options={...initial},swapped=options.swapped??root.hasAttribute('data-swapped'),disabled=options.disabled??trigger.disabled,destroyed=false,revision=0;
+  const animations=new Map<HTMLElement,Animation>();
+  const document=root.ownerDocument,view=document.defaultView;
+  function cancelAnimations(){for(const animation of animations.values())animation.cancel();animations.clear();}
+  function canAnimate(){return (options.animate??true)&&!view?.matchMedia?.('(prefers-reduced-motion: reduce)').matches&&typeof first.animate==='function';}
+  function duration(value:string){
+    const match=/^([\d.]+)(ms|s)$/.exec(value.trim());
+    return match?Math.min(5000,Number(match[1])*(match[2]==='s'?1000:1)):200;
+  }
+  function attributes(){
+    root.toggleAttribute('data-swapped',swapped);
+    root.toggleAttribute('data-animate',options.animate??true);
+    trigger.type='button';trigger.disabled=disabled;
+    trigger.setAttribute('aria-pressed',String(swapped));
+  }
+  function reorder(motion:boolean){
+    const focus=document.activeElement;
+    const restore=root.contains(focus)&&focus!==null&&typeof (focus as HTMLElement).focus==='function';
+    const order=swapPanelOrder(swapped).map(key=>nodes[key]);
+    const changes=order.some((node,index)=>root.children[index]!==node);
+    if(!changes){attributes();if(!canAnimate())cancelAnimations();return;}
+    const animate=motion&&canAnimate();
+    const before=animate?new Map(parts.map(node=>[node,node.getBoundingClientRect()])):undefined;
+    cancelAnimations();
+    attributes();
+    for(const [index,node] of order.entries()){
+      const current=root.children[index];
+      if(current!==node)root.insertBefore(node,current??null);
+    }
+    if(restore&&root.contains(focus)&&(document.activeElement===document.body||document.activeElement===null))(focus as HTMLElement).focus({preventScroll:true});
+    if(!before||destroyed)return;
+    const style=view?.getComputedStyle(root);
+    const ms=duration(style?.getPropertyValue('--palm-motion-duration-normal')??'');
+    const easing=style?.getPropertyValue('--palm-motion-easing-standard').trim()||'ease';
+    if(!(ms>0))return;
+    for(const node of parts){
+      const previous=before.get(node)!,next=node.getBoundingClientRect();
+      const x=previous.x-next.x,y=previous.y-next.y;
+      if(Math.abs(x)<.1&&Math.abs(y)<.1)continue;
+      try{
+        const animation=node.animate([{transform:'translate('+x+'px,'+y+'px)'},{transform:'translate(0,0)'}],{duration:ms,easing});
+        animations.set(node,animation);
+        const release=()=>{if(animations.get(node)===animation)animations.delete(node);};
+        animation.onfinish=release;animation.oncancel=release;
+      }catch{/* Unsupported easing or animation API: the DOM order remains correct. */}
+    }
+  }
+  function apply(next:boolean){
+    if(destroyed||next===swapped)return;
+    swapped=next;const ticket=++revision;reorder(true);return ticket;
+  }
+  function click(event:MouseEvent){
+    if(destroyed||event.defaultPrevented||trigger.matches(':disabled'))return;
+    const ticket=apply(!swapped);
+    if(!destroyed&&ticket===revision)options.onChange?.(swapped);
+  }
+  roots.add(root);try{reorder(false);trigger.addEventListener('click',click);}catch(error){roots.delete(root);throw error;}
+  return {
+    get swapped(){return swapped;},
+    update(next){
+      if(destroyed)return;
+      options={...options,...next};
+      if('disabled' in next)disabled=next.disabled??false;
+      if('swapped' in next&&next.swapped!==undefined&&next.swapped!==swapped)apply(next.swapped);
+      else{attributes();if(!canAnimate())cancelAnimations();}
+    },
+    setSwapped(next){apply(next);},
+    destroy(){if(destroyed)return;destroyed=true;cancelAnimations();trigger.removeEventListener('click',click);roots.delete(root);},
+  };
+}

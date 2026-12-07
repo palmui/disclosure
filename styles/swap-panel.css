@@ -1,0 +1,22 @@
+.palm-ui-swap-panel {
+  display: grid;
+  gap: var(--palm-space-2);
+  min-inline-size: 0;
+}
+
+.palm-ui-swap-panel__row { min-inline-size: 0; }
+
+.palm-ui-swap-panel__action {
+  position: relative;
+  z-index: 1;
+  justify-self: center;
+}
+
+.palm-ui-swap-panel[data-swapped] .palm-ui-swap-panel__icon { transform: rotate(180deg); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .palm-ui-swap-panel[data-animate] > .palm-ui-swap-panel-move,
+  .palm-ui-swap-panel[data-animate] .palm-ui-swap-panel__icon {
+    transition: transform var(--palm-motion-duration-normal) var(--palm-motion-easing-standard);
+  }
+}
