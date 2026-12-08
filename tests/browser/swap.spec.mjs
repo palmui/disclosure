@@ -23,3 +23,22 @@ test('disabled and destroyed controls cannot emit; duplicate mounting is rejecte
   await button.click();expect(await page.evaluate(()=>window.api.events)).toEqual([]);
   await expect(page.getByRole('textbox',{name:'First'})).toHaveValue('100');
 });
+
+test('changing reduced motion cancels active swap animation but preserves application animations',async({page})=>{
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.evaluate(()=>{
+    document.getElementById('root').style.setProperty('--palm-motion-duration-normal','5s');
+    window.api.binding.setSwapped(true);
+    const animation=document.getElementById('first').animate([{opacity:1},{opacity:.9}],{duration:5000});
+    animation.id='external';
+  });
+  const root=page.locator('#root');
+  await expect.poll(()=>root.evaluate(el=>el.getAnimations({subtree:true}).some(a=>a.id==='palm-ui-swap-panel'))).toBe(true);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await expect.poll(()=>root.evaluate(el=>el.getAnimations({subtree:true}).map(a=>a.id))).toEqual(['external']);
+  expect(await root.evaluate(el=>Array.from(el.children,child=>child.id))).toEqual(['second','action','first']);
+  await page.evaluate(()=>window.api.binding.setSwapped(false));
+  expect(await root.evaluate(el=>el.getAnimations({subtree:true}).map(a=>a.id))).toEqual(['external']);
+  await page.evaluate(()=>window.api.binding.destroy());
+  expect(await root.evaluate(el=>el.getAnimations({subtree:true}).map(a=>a.id))).toEqual(['external']);
+});

@@ -29,8 +29,10 @@ export function mountSwapPanel(elements:SwapPanelElements,initial:SwapPanelOptio
   let options={...initial},swapped=options.swapped??root.hasAttribute('data-swapped'),disabled=options.disabled??trigger.disabled,destroyed=false,revision=0;
   const animations=new Map<HTMLElement,Animation>();
   const document=root.ownerDocument,view=document.defaultView;
+  const preference=view?.matchMedia?.('(prefers-reduced-motion: reduce)');
   function cancelAnimations(){for(const animation of animations.values())animation.cancel();animations.clear();}
-  function canAnimate(){return (options.animate??true)&&!view?.matchMedia?.('(prefers-reduced-motion: reduce)').matches&&typeof first.animate==='function';}
+  function canAnimate(){return (options.animate??true)&&!preference?.matches&&typeof first.animate==='function';}
+  function preferenceChanged(){if(preference?.matches)cancelAnimations();}
   function duration(value:string){
     const match=/^([\d.]+)(ms|s)$/.exec(value.trim());
     return match?Math.min(5000,Number(match[1])*(match[2]==='s'?1000:1)):200;
@@ -42,6 +44,7 @@ export function mountSwapPanel(elements:SwapPanelElements,initial:SwapPanelOptio
     trigger.setAttribute('aria-pressed',String(swapped));
   }
   function reorder(motion:boolean){
+    const ticket=revision;
     const focus=document.activeElement;
     const restore=root.contains(focus)&&focus!==null&&typeof (focus as HTMLElement).focus==='function';
     const order=swapPanelOrder(swapped).map(key=>nodes[key]);
@@ -56,7 +59,7 @@ export function mountSwapPanel(elements:SwapPanelElements,initial:SwapPanelOptio
       if(current!==node)root.insertBefore(node,current??null);
     }
     if(restore&&root.contains(focus)&&(document.activeElement===document.body||document.activeElement===null))(focus as HTMLElement).focus({preventScroll:true});
-    if(!before||destroyed)return;
+    if(!before||destroyed||ticket!==revision||!canAnimate())return;
     const style=view?.getComputedStyle(root);
     const ms=duration(style?.getPropertyValue('--palm-motion-duration-normal')??'');
     const easing=style?.getPropertyValue('--palm-motion-easing-standard').trim()||'ease';
@@ -67,6 +70,7 @@ export function mountSwapPanel(elements:SwapPanelElements,initial:SwapPanelOptio
       if(Math.abs(x)<.1&&Math.abs(y)<.1)continue;
       try{
         const animation=node.animate([{transform:'translate('+x+'px,'+y+'px)'},{transform:'translate(0,0)'}],{duration:ms,easing});
+        animation.id='palm-ui-swap-panel';
         animations.set(node,animation);
         const release=()=>{if(animations.get(node)===animation)animations.delete(node);};
         animation.onfinish=release;animation.oncancel=release;
@@ -82,7 +86,7 @@ export function mountSwapPanel(elements:SwapPanelElements,initial:SwapPanelOptio
     const ticket=apply(!swapped);
     if(!destroyed&&ticket===revision)options.onChange?.(swapped);
   }
-  roots.add(root);try{reorder(false);trigger.addEventListener('click',click);}catch(error){roots.delete(root);throw error;}
+  roots.add(root);try{reorder(false);trigger.addEventListener('click',click);preference?.addEventListener('change',preferenceChanged);}catch(error){trigger.removeEventListener('click',click);preference?.removeEventListener('change',preferenceChanged);cancelAnimations();roots.delete(root);throw error;}
   return {
     get swapped(){return swapped;},
     update(next){
@@ -93,6 +97,6 @@ export function mountSwapPanel(elements:SwapPanelElements,initial:SwapPanelOptio
       else{attributes();if(!canAnimate())cancelAnimations();}
     },
     setSwapped(next){apply(next);},
-    destroy(){if(destroyed)return;destroyed=true;cancelAnimations();trigger.removeEventListener('click',click);roots.delete(root);},
+    destroy(){if(destroyed)return;destroyed=true;preference?.removeEventListener('change',preferenceChanged);cancelAnimations();trigger.removeEventListener('click',click);roots.delete(root);},
   };
 }
