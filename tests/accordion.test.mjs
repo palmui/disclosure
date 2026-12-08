@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mountAccordion } from '../dist/index.js'
 class Element extends EventTarget {
+  getRootNode(){return this.ownerDocument}
   tagName='BUTTON'
   matches(){return this.disabled}
   closest(){return null}
