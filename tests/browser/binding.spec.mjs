@@ -42,3 +42,33 @@ test('accordion ignores prevented synthetic clicks and inherited disabled state'
   await expect(page.getByRole('button',{name:'general'})).toHaveAttribute('aria-expanded','true')
   expect(await page.evaluate(()=>changes)).toEqual([])
 })
+
+for (const mode of ['open','closed']) {
+ test('disclosure and swap preserve focus in '+mode+' nested shadow roots',async({page})=>{
+  const result=await page.evaluate(async mode=>{
+   const {mountCollapsible,mountAccordion,mountSwapPanel}=await import('/dist/index.js');
+   const outer=document.createElement('div');document.body.prepend(outer);
+   const inner=document.createElement('div');outer.attachShadow({mode:'closed'}).append(inner);
+   const tree=inner.attachShadow({mode}),sibling=document.createElement('button');tree.append(sibling);
+   function section(id){
+    const root=document.createElement('div'),trigger=document.createElement('button'),panel=document.createElement('div'),input=document.createElement('input');
+    panel.id=id;trigger.textContent=id;panel.append(input);root.append(trigger,panel);
+    return {root,trigger,panel,input,value:id};
+   }
+   const a=section('a'),b=section('b'),group=document.createElement('div');group.append(a.root,b.root);tree.append(group);
+   const c=section('c');tree.append(c.root);
+   const swap=document.createElement('div'),first=document.createElement('div'),second=document.createElement('div'),action=document.createElement('div'),trigger=document.createElement('button'),input=document.createElement('input');
+   input.value='retained';second.append(input);action.append(trigger);swap.append(first,action,second);tree.append(swap);
+   const collapsible=mountCollapsible(c.root,c.trigger,c.panel,{open:true}),accordion=mountAccordion(group,[a,b],{open:['a']}),binding=mountSwapPanel({root:swap,first,action,second,trigger},{animate:false});
+   try{
+    c.input.focus();collapsible.setOpen(false);const collapsed=tree.activeElement===c.trigger&&c.panel.inert;
+    a.input.focus();accordion.setOpen(['b']);const switched=tree.activeElement===a.trigger&&a.panel.inert&&!b.panel.inert;
+    b.input.focus();b.trigger.disabled=true;accordion.setOpen([]);const fallback=tree.activeElement===a.trigger;
+    input.focus();binding.setSwapped(true);const swapped=tree.activeElement===input&&swap.firstElementChild===second&&input.value==='retained';
+    sibling.focus();binding.setSwapped(false);collapsible.setOpen(true);collapsible.setOpen(false);const untouched=tree.activeElement===sibling;
+    return {collapsed,switched,fallback,swapped,untouched};
+   }finally{binding.destroy();accordion.destroy();collapsible.destroy();outer.remove();}
+  },mode);
+  expect(result).toEqual({collapsed:true,switched:true,fallback:true,swapped:true,untouched:true});
+ });
+}

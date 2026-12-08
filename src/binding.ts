@@ -53,7 +53,7 @@ export function mountCollapsible(root: HTMLElement, trigger: HTMLButtonElement, 
   let open=options.open??trigger.getAttribute('aria-expanded')==='true',destroyed=false,revision=0
   function apply(next:boolean){
     if(destroyed||next===open)return
-    const focused=!next&&panel.contains(panel.ownerDocument.activeElement)
+    const focused=!next&&panel.contains((panel.getRootNode() as Document|ShadowRoot).activeElement)
     open=next
     const current=++revision
     render(elements,open)
@@ -67,7 +67,7 @@ export function mountCollapsible(root: HTMLElement, trigger: HTMLButtonElement, 
   }
   own(elements)
   try{
-    const focused=!open&&panel.contains(panel.ownerDocument.activeElement)
+    const focused=!open&&panel.contains((panel.getRootNode() as Document|ShadowRoot).activeElement)
     render(elements,open)
     if(focused)focusDisclosureTrigger(trigger,root)
     trigger.addEventListener('click',click)
@@ -102,7 +102,7 @@ export function mountAccordion(root:HTMLElement,sections:readonly AccordionSecti
   let destroyed=false,revision=0
   const cleanup:(()=>void)[]=[]
   function reconcile(){
-    const active=root.ownerDocument.activeElement
+    const active=(root.getRootNode() as Document|ShadowRoot).activeElement
     const closing=items.find(section=>!open.includes(section.value)&&section.panel.contains(active))
     const expanded=new Set(open)
     for(const section of items)render(section,expanded.has(section.value))

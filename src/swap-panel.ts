@@ -45,7 +45,8 @@ export function mountSwapPanel(elements:SwapPanelElements,initial:SwapPanelOptio
   }
   function reorder(motion:boolean){
     const ticket=revision;
-    const focus=document.activeElement;
+    const tree=root.getRootNode() as Document|ShadowRoot;
+    const focus=tree.activeElement;
     const restore=root.contains(focus)&&focus!==null&&typeof (focus as HTMLElement).focus==='function';
     const order=swapPanelOrder(swapped).map(key=>nodes[key]);
     const changes=order.some((node,index)=>root.children[index]!==node);
@@ -58,7 +59,7 @@ export function mountSwapPanel(elements:SwapPanelElements,initial:SwapPanelOptio
       const current=root.children[index];
       if(current!==node)root.insertBefore(node,current??null);
     }
-    if(restore&&root.contains(focus)&&(document.activeElement===document.body||document.activeElement===null))(focus as HTMLElement).focus({preventScroll:true});
+    if(restore&&root.contains(focus)&&(tree.activeElement===document.body||!tree.activeElement))(focus as HTMLElement).focus({preventScroll:true});
     if(!before||destroyed||ticket!==revision||!canAnimate())return;
     const style=view?.getComputedStyle(root);
     const ms=duration(style?.getPropertyValue('--palm-motion-duration-normal')??'');
