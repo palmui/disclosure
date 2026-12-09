@@ -4,14 +4,17 @@ test('swap preserves control identity, values, focus and silent external updates
   await page.emulateMedia({reducedMotion:'reduce'});
   const second=page.getByRole('textbox',{name:'Second'}),first=page.getByRole('textbox',{name:'First'}),button=page.getByRole('button',{name:'Swap'});
   await second.fill('234');await second.focus();
-  await second.evaluate(node=>node.dataset.identity='stable');
+  const original=await page.evaluateHandle(()=>({first:document.querySelector('#first input'),second:document.querySelector('#second input'),trigger:document.querySelector('#action button')}));
+  const controlsUnchanged=()=>page.evaluate(({first,second,trigger})=>first===document.querySelector('#first input')&&second===document.querySelector('#second input')&&trigger===document.querySelector('#action button'),original);
   await page.evaluate(()=>window.api.binding.setSwapped(true));
-  await expect(second).toBeFocused();await expect(second).toHaveValue('234');await expect(second).toHaveAttribute('data-identity','stable');
+  await expect(second).toBeFocused();await expect(second).toHaveValue('234');expect(await controlsUnchanged()).toBe(true);
   expect(await page.locator('#root').evaluate(node=>Array.from(node.children,child=>child.id))).toEqual(['second','action','first']);
   expect(await page.evaluate(()=>window.api.events)).toEqual([]);
   await button.focus();await page.keyboard.press('Space');await expect(button).toHaveAttribute('aria-pressed','false');
-  await expect(button).toBeFocused();await expect(first).toHaveValue('100');
+  await expect(button).toBeFocused();await expect(first).toHaveValue('100');await expect(second).toHaveValue('234');
+  expect(await controlsUnchanged()).toBe(true);
   expect(await page.evaluate(()=>window.api.events)).toEqual([false]);
+  await original.dispose();
 });
 test('disabled and destroyed controls cannot emit; duplicate mounting is rejected',async({page})=>{
   const button=page.getByRole('button',{name:'Swap'});
