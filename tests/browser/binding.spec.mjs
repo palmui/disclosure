@@ -1,4 +1,4 @@
-import {test,expect} from '@playwright/test'
+import {test,expect} from './coverage-fixture.mjs'
 test.beforeEach(async({page})=>{await page.goto('/tests/browser/fixture.html');await expect(page.locator('body')).toHaveAttribute('data-ready','true')})
 test('accordion coordinates aria state, inertness, focus, disabled controls and cleanup',async({page})=>{
   const general=page.getByRole('button',{name:'general'}),history=page.getByRole('button',{name:'history'})

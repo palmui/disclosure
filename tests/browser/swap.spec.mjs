@@ -1,4 +1,4 @@
-import {test,expect} from '@playwright/test';
+import {test,expect} from './coverage-fixture.mjs';
 test.beforeEach(async({page})=>{await page.goto('/tests/browser/swap.html');await expect(page.locator('body')).toHaveAttribute('data-ready','true');});
 test('swap preserves control identity, values, focus and silent external updates',async({page})=>{
   await page.emulateMedia({reducedMotion:'reduce'});
