@@ -3,6 +3,9 @@ test.beforeEach(async({page})=>{await page.goto('/tests/browser/fixture.html');a
 test('accordion coordinates aria state, inertness, focus, disabled controls and cleanup',async({page})=>{
   const general=page.getByRole('button',{name:'general'}),history=page.getByRole('button',{name:'history'})
   await expect(general).toHaveAttribute('aria-expanded','true')
+  await expect(general).toHaveAttribute('aria-controls','general-panel')
+  await expect(history).toHaveAttribute('aria-expanded','false')
+  await expect(page.getByRole('button',{name:'security'})).toBeDisabled()
   await expect(page.getByRole('textbox',{name:'general setting'})).toBeVisible()
   await general.focus();await page.keyboard.press('ArrowDown');await expect(history).toBeFocused()
   await page.keyboard.press('Enter');await expect(history).toHaveAttribute('aria-expanded','true')
@@ -14,33 +17,56 @@ test('accordion coordinates aria state, inertness, focus, disabled controls and 
   expect(await page.evaluate(()=>changes)).toEqual([['history']])
   await page.evaluate(()=>{accordion.destroy();accordion.destroy()})
   await history.click();await expect(history).toHaveAttribute('aria-expanded','false')
+  await expect(general).toHaveAttribute('aria-expanded','true')
+  expect(await page.evaluate(()=>({open:accordion.open,changes}))).toEqual({open:['general'],changes:[['history']]})
 })
 
 test('accordion publishes a coherent group and avoids stale callbacks after reentrant focus',async({page})=>{
-  const root=page.locator('#root'),general=page.getByRole('button',{name:'general'}),history=page.getByRole('button',{name:'history'})
-  await page.getByRole('textbox',{name:'general setting'}).focus()
-  await page.evaluate(()=>{
+  const general=page.getByRole('button',{name:'general'}),history=page.getByRole('button',{name:'history'})
+  const editor=page.getByRole('textbox',{name:'general setting'})
+  await editor.focus();await expect(editor).toBeFocused()
+  const observations=await page.evaluate(()=>{
+    const seen=[]
     document.querySelector('#general button').addEventListener('focus',()=>{
-      if(document.querySelector('#history button').getAttribute('aria-expanded')!=='true')throw new Error('Accordion not reconciled')
+      seen.push({open:accordion.open,
+        expanded:['general','history'].map(id=>document.querySelector('#'+id+' button').getAttribute('aria-expanded')),
+        inert:['general','history'].map(id=>document.getElementById(id+'-panel').inert)})
       accordion.setOpen(['general'])
     },{once:true})
     document.querySelector('#history button').click()
+    return seen
   })
+  expect(observations).toEqual([{open:['history'],expanded:['false','true'],inert:[true,false]}])
   await expect(general).toHaveAttribute('aria-expanded','true')
   await expect(history).toHaveAttribute('aria-expanded','false')
-  expect(await page.evaluate(()=>changes)).toEqual([])
+  expect(await page.evaluate(()=>({open:accordion.open,changes}))).toEqual({open:['general'],changes:[]})
+  await history.click()
+  await expect(history).toHaveAttribute('aria-expanded','true')
+  expect(await page.evaluate(()=>({open:accordion.open,changes}))).toEqual({open:['history'],changes:[['history']]})
 })
 test('accordion ignores prevented synthetic clicks and inherited disabled state',async({page})=>{
-  await page.evaluate(()=>{
-    const button=document.querySelector('#history button')
+  const general=page.getByRole('button',{name:'general'}),history=page.getByRole('button',{name:'history'})
+  const read=()=>page.evaluate(()=>({open:accordion.open,changes}))
+  expect(await history.evaluate(button=>{
     button.addEventListener('click',event=>event.preventDefault(),{once:true,capture:true})
-    button.click()
+    return button.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}))
+  })).toBe(false)
+  await expect(general).toHaveAttribute('aria-expanded','true')
+  await expect(history).toHaveAttribute('aria-expanded','false')
+  expect(await read()).toEqual({open:['general'],changes:[]})
+  await page.evaluate(()=>{
     const fieldset=document.createElement('fieldset'),section=document.getElementById('history')
     section.before(fieldset);fieldset.append(section);fieldset.disabled=true
-    button.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}))
   })
-  await expect(page.getByRole('button',{name:'general'})).toHaveAttribute('aria-expanded','true')
-  expect(await page.evaluate(()=>changes)).toEqual([])
+  await expect(history).toBeDisabled()
+  expect(await history.evaluate(button=>button.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true})))).toBe(true)
+  await expect(general).toHaveAttribute('aria-expanded','true')
+  await expect(history).toHaveAttribute('aria-expanded','false')
+  expect(await read()).toEqual({open:['general'],changes:[]})
+  await page.evaluate(()=>{document.getElementById('history').closest('fieldset').disabled=false})
+  await history.click()
+  await expect(history).toHaveAttribute('aria-expanded','true')
+  expect(await read()).toEqual({open:['history'],changes:[['history']]})
 })
 
 for (const mode of ['open','closed']) {
