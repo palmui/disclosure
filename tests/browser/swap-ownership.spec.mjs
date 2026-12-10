@@ -8,10 +8,10 @@ async function runSwapCase(name) {
     if (!Object.is(actual, expected)) throw new Error(message + ': expected ' + expected + ', got ' + actual)
   }
   const list = (actual, expected, message) => eq(JSON.stringify(actual), JSON.stringify(expected), message)
-  function fixture(mode = 'document') {
+  function fixture(mode = 'document', rootTag = 'div') {
     const host = document.createElement('div'); sandbox.append(host)
     const tree = mode === 'document' ? host : host.attachShadow({ mode })
-    const root = document.createElement('div'); root.style.cssText = 'display:flex;gap:8px;width:340px'
+    const root = document.createElement(rootTag); root.style.cssText = 'display:flex;gap:8px;width:340px'
     root.style.setProperty('--palm-motion-duration-normal', '5s')
     const first = document.createElement('div'), action = document.createElement('div'), second = document.createElement('div')
     for (const part of [first, action, second]) part.style.cssText = 'width:100px;flex:none'
@@ -72,12 +72,10 @@ async function runSwapCase(name) {
         const f = fixture(), changes = [], binding = f.mount({ animate: false, onChange: value => changes.push(value) })
         let calls = 0
         f.trigger.focus(); f.trigger.addEventListener('blur', () => { calls++; binding.update({ swapped: false, disabled: false }); f.outside.focus() }, { once: true })
-        const observer = new MutationObserver(() => {})
-        observer.observe(f.root, { childList: true })
-        try {
-          binding.update({ swapped: true, disabled: true })
-          eq(observer.takeRecords().length, 0, 'superseded order must not move any panels')
-        } finally { observer.disconnect() }
+        // Native blur can occur during the DOM move or on focus reconciliation.
+        // The contract is the final state, not the browser's intermediate mutation count.
+        binding.update({ swapped: true, disabled: true })
+        await frames()
         eq(calls, 1, 'native disabled blur ran'); state(f, binding, false)
         eq(f.trigger.disabled, false, 'latest disabled value wins'); eq(active(f), f.outside, 'application focus retained')
         list(changes, [], 'programmatic changes silent')
@@ -87,8 +85,36 @@ async function runSwapCase(name) {
           remounts++; old.destroy(); replacement = other.mount({ swapped: false, disabled: false, animate: false })
         }, { once: true })
         old.update({ disabled: true })
+        await frames()
         eq(remounts, 1, 'attribute-only update caused native blur'); eq(Boolean(replacement), true, 'new owner mounted')
         state(other, replacement, false); eq(other.trigger.disabled, false, 'new owner disabled value wins')
+        break
+      }
+      case 'synchronous attribute reaction supersedes the transition before any panel moves': {
+        // A custom element reaction provides a deterministic native DOM boundary
+        // before reordering, unlike browser-specific disabled-focus timing.
+        const tag = 'palm-test-swap-reaction'
+        if (!customElements.get(tag)) customElements.define(tag, class extends HTMLElement {
+          static get observedAttributes() { return ['data-swapped'] }
+          attributeChangedCallback(name, before, after) {
+            if (before === null && after !== null) this.onSwapRequested?.()
+          }
+        })
+        const f = fixture('document', tag), changes = [], binding = f.mount({ animate: false, onChange: value => changes.push(value) })
+        f.b.focus(); eq(active(f), f.b, 'moving input initially focused')
+        let calls = 0
+        f.root.onSwapRequested = () => { calls++; binding.setSwapped(false) }
+        const observer = new MutationObserver(() => {})
+        observer.observe(f.root, { childList: true })
+        try {
+          click(f.trigger)
+          eq(calls, 1, 'native synchronous reaction ran')
+          state(f, binding, false)
+          eq(observer.takeRecords().length, 0, 'transition superseded before reorder must not move panels')
+          eq(active(f), f.b, 'unnecessary focus disruption avoided')
+          list(changes, [], 'superseded user notification suppressed')
+        } finally { observer.disconnect(); delete f.root.onSwapRequested }
+        click(f.trigger); state(f, binding, true); list(changes, [true], 'next accepted transition notifies once')
         break
       }
       case 'initial options and input gates preserve state without duplicate notification': {
@@ -136,6 +162,7 @@ for (const name of [
   'reentrant blur reverses a swap without leaving stale order or notifications',
   'replacement mounted during blur owns the final DOM and later actions',
   'disabling a focused trigger during update cannot overwrite a newer revision',
+  'synchronous attribute reaction supersedes the transition before any panel moves',
   'initial options and input gates preserve state without duplicate notification',
   'owned animations are replaced and canceled without canceling application animations',
 ]) {
