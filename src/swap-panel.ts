@@ -19,7 +19,7 @@ export interface SwapPanelBinding {
   setSwapped(swapped:boolean):void;
   destroy():void;
 }
-const roots=new WeakSet<HTMLElement>();
+const roots=new WeakMap<HTMLElement,()=>void>();
 /** Coordinate the caller's existing nodes without replacing their controls or state. */
 export function mountSwapPanel(elements:SwapPanelElements,initial:SwapPanelOptions={}):SwapPanelBinding {
   const {root,first,action,second,trigger}=elements;
@@ -43,6 +43,16 @@ export function mountSwapPanel(elements:SwapPanelElements,initial:SwapPanelOptio
     trigger.type='button';trigger.disabled=disabled;
     trigger.setAttribute('aria-pressed',String(swapped));
   }
+  function reconcile(){reorder(false);}
+  // Native DOM writes may dispatch focus/blur or custom-element callbacks
+  // synchronously. A completed write must never leave the latest owner with
+  // the previous revision's DOM order.
+  function reconcileIfSuperseded(ticket:number){
+    const owner=roots.get(root);
+    if(owner&&owner!==reconcile){owner();return true;}
+    if(!destroyed&&ticket!==revision){reconcile();return true;}
+    return false;
+  }
   function reorder(motion:boolean){
     const ticket=revision;
     const tree=root.getRootNode() as Document|ShadowRoot;
@@ -50,16 +60,19 @@ export function mountSwapPanel(elements:SwapPanelElements,initial:SwapPanelOptio
     const restore=root.contains(focus)&&focus!==null&&typeof (focus as HTMLElement).focus==='function';
     const order=swapPanelOrder(swapped).map(key=>nodes[key]);
     const changes=order.some((node,index)=>root.children[index]!==node);
-    if(!changes){attributes();if(!canAnimate())cancelAnimations();return;}
+    if(!changes){attributes();if(!reconcileIfSuperseded(ticket)&&!canAnimate())cancelAnimations();return;}
     const animate=motion&&canAnimate();
     const before=animate?new Map(parts.map(node=>[node,node.getBoundingClientRect()])):undefined;
     cancelAnimations();
     attributes();
-    for(const [index,node] of order.entries()){
+    if(!reconcileIfSuperseded(ticket))for(const [index,node] of order.entries()){
       const current=root.children[index];
-      if(current!==node)root.insertBefore(node,current??null);
+      if(current!==node){
+        root.insertBefore(node,current??null);
+        if(reconcileIfSuperseded(ticket))break;
+      }
     }
-    if(restore&&root.contains(focus)&&(tree.activeElement===document.body||!tree.activeElement))(focus as HTMLElement).focus({preventScroll:true});
+    if(!destroyed&&restore&&root.contains(focus)&&(tree.activeElement===document.body||!tree.activeElement))(focus as HTMLElement).focus({preventScroll:true});
     if(!before||destroyed||ticket!==revision||!canAnimate())return;
     const style=view?.getComputedStyle(root);
     const ms=duration(style?.getPropertyValue('--palm-motion-duration-normal')??'');
@@ -87,7 +100,7 @@ export function mountSwapPanel(elements:SwapPanelElements,initial:SwapPanelOptio
     const ticket=apply(!swapped);
     if(!destroyed&&ticket===revision)options.onChange?.(swapped);
   }
-  roots.add(root);try{reorder(false);trigger.addEventListener('click',click);preference?.addEventListener('change',preferenceChanged);}catch(error){trigger.removeEventListener('click',click);preference?.removeEventListener('change',preferenceChanged);cancelAnimations();roots.delete(root);throw error;}
+  roots.set(root,reconcile);try{reorder(false);trigger.addEventListener('click',click);preference?.addEventListener('change',preferenceChanged);}catch(error){trigger.removeEventListener('click',click);preference?.removeEventListener('change',preferenceChanged);cancelAnimations();roots.delete(root);throw error;}
   return {
     get swapped(){return swapped;},
     update(next){
@@ -95,7 +108,7 @@ export function mountSwapPanel(elements:SwapPanelElements,initial:SwapPanelOptio
       options={...options,...next};
       if('disabled' in next)disabled=next.disabled??false;
       if('swapped' in next&&next.swapped!==undefined&&next.swapped!==swapped)apply(next.swapped);
-      else{attributes();if(!canAnimate())cancelAnimations();}
+      else{const ticket=revision;attributes();if(!reconcileIfSuperseded(ticket)&&!canAnimate())cancelAnimations();}
     },
     setSwapped(next){apply(next);},
     destroy(){if(destroyed)return;destroyed=true;preference?.removeEventListener('change',preferenceChanged);cancelAnimations();trigger.removeEventListener('click',click);roots.delete(root);},

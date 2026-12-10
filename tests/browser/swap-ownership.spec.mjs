@@ -1,0 +1,147 @@
+import { test } from './coverage-fixture.mjs'
+
+async function runSwapCase(name) {
+  const { mountSwapPanel } = await import('/dist/swap-panel.js')
+  const sandbox = document.createElement('section'); document.body.append(sandbox)
+  const bindings = []
+  const eq = (actual, expected, message) => {
+    if (!Object.is(actual, expected)) throw new Error(message + ': expected ' + expected + ', got ' + actual)
+  }
+  const list = (actual, expected, message) => eq(JSON.stringify(actual), JSON.stringify(expected), message)
+  function fixture(mode = 'document') {
+    const host = document.createElement('div'); sandbox.append(host)
+    const tree = mode === 'document' ? host : host.attachShadow({ mode })
+    const root = document.createElement('div'); root.style.cssText = 'display:flex;gap:8px;width:340px'
+    root.style.setProperty('--palm-motion-duration-normal', '5s')
+    const first = document.createElement('div'), action = document.createElement('div'), second = document.createElement('div')
+    for (const part of [first, action, second]) part.style.cssText = 'width:100px;flex:none'
+    const a = document.createElement('input'), b = document.createElement('input'), trigger = document.createElement('button')
+    a.value = 'first value'; b.value = 'second value'; trigger.textContent = 'Swap'
+    first.append(a); second.append(b); action.append(trigger); root.append(first, action, second); tree.append(root)
+    const outside = document.createElement('button'); tree.append(outside)
+    const elements = { root, first, action, second, trigger }
+    function mount(options) { const binding = mountSwapPanel(elements, options); bindings.push(binding); return binding }
+    return { ...elements, a, b, host, outside, mount, elements }
+  }
+  function state(f, binding, swapped) {
+    eq(binding.swapped, swapped, 'public swap state')
+    eq(f.root.hasAttribute('data-swapped'), swapped, 'root state')
+    eq(f.trigger.getAttribute('aria-pressed'), String(swapped), 'trigger state')
+    const expected = swapped ? [f.second, f.action, f.first] : [f.first, f.action, f.second]
+    eq(f.root.children.length, 3, 'three parts retained')
+    expected.forEach((node, i) => eq(f.root.children[i], node, 'actual DOM order at ' + i))
+    eq(f.first.firstElementChild, f.a, 'first control retained'); eq(f.second.firstElementChild, f.b, 'second control retained')
+    eq(f.a.value, 'first value', 'first value retained'); eq(f.b.value, 'second value', 'second value retained')
+  }
+  const click = trigger => trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+  const active = f => f.root.getRootNode().activeElement
+  const animations = f => f.root.getAnimations({ subtree: true }).filter(animation => animation.id === 'palm-ui-swap-panel')
+  const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  try {
+    switch (name) {
+      case 'reentrant blur reverses a swap without leaving stale order or notifications': {
+        for (const mode of ['document', 'open', 'closed']) for (const target of ['b', 'trigger']) {
+          const f = fixture(mode), changes = [], binding = f.mount({ animate: false, onChange: value => changes.push(value) })
+          let calls = 0
+          f[target].focus(); eq(active(f), f[target], 'moving control initially focused')
+          f[target].addEventListener('blur', () => { calls++; binding.setSwapped(false) }, { once: true })
+          click(f.trigger); eq(calls, 1, 'native blur callback ran'); state(f, binding, false)
+          list(changes, [], 'superseded user notification suppressed')
+          eq(active(f), f[target], 'focus restored after latest order')
+          click(f.trigger); state(f, binding, true); list(changes, [true], 'next user action notifies once')
+          binding.destroy(); f.host.remove()
+        }
+        break
+      }
+      case 'replacement mounted during blur owns the final DOM and later actions': {
+        for (const target of ['b', 'trigger']) {
+          const f = fixture(), oldChanges = [], newChanges = [], binding = f.mount({ animate: false, onChange: value => oldChanges.push(value) })
+          let replacement, calls = 0
+          f[target].focus(); f[target].addEventListener('blur', () => {
+            calls++; binding.destroy(); replacement = f.mount({ swapped: false, animate: false, onChange: value => newChanges.push(value) })
+          }, { once: true })
+          click(f.trigger); eq(calls, 1, 'replacement callback ran'); eq(Boolean(replacement), true, 'replacement mounted')
+          state(f, replacement, false); list(oldChanges, [], 'retired owner does not notify'); list(newChanges, [], 'replacement mount is silent')
+          binding.setSwapped(false); binding.destroy(); state(f, replacement, false)
+          click(f.trigger); state(f, replacement, true); list(newChanges, [true], 'only new owner handles click')
+          replacement.destroy(); f.host.remove()
+        }
+        break
+      }
+      case 'disabling a focused trigger during update cannot overwrite a newer revision': {
+        const f = fixture(), changes = [], binding = f.mount({ animate: false, onChange: value => changes.push(value) })
+        let calls = 0
+        f.trigger.focus(); f.trigger.addEventListener('blur', () => { calls++; binding.update({ swapped: false, disabled: false }); f.outside.focus() }, { once: true })
+        const observer = new MutationObserver(() => {})
+        observer.observe(f.root, { childList: true })
+        try {
+          binding.update({ swapped: true, disabled: true })
+          eq(observer.takeRecords().length, 0, 'superseded order must not move any panels')
+        } finally { observer.disconnect() }
+        eq(calls, 1, 'native disabled blur ran'); state(f, binding, false)
+        eq(f.trigger.disabled, false, 'latest disabled value wins'); eq(active(f), f.outside, 'application focus retained')
+        list(changes, [], 'programmatic changes silent')
+        const other = fixture(), old = other.mount({ swapped: true, animate: false })
+        let replacement, remounts = 0
+        other.trigger.focus(); other.trigger.addEventListener('blur', () => {
+          remounts++; old.destroy(); replacement = other.mount({ swapped: false, disabled: false, animate: false })
+        }, { once: true })
+        old.update({ disabled: true })
+        eq(remounts, 1, 'attribute-only update caused native blur'); eq(Boolean(replacement), true, 'new owner mounted')
+        state(other, replacement, false); eq(other.trigger.disabled, false, 'new owner disabled value wins')
+        break
+      }
+      case 'initial options and input gates preserve state without duplicate notification': {
+        const f = fixture(); f.root.setAttribute('data-swapped', ''); f.trigger.disabled = true
+        const initial = { animate: false, onChange: () => { throw new Error('initial notification') } }
+        const binding = f.mount(initial); state(f, binding, true); eq(f.trigger.disabled, true, 'markup disabled retained')
+        initial.animate = true; eq(f.root.hasAttribute('data-animate'), false, 'option snapshot independent')
+        const changes = []; binding.update({ swapped: false, disabled: false, onChange: value => changes.push(value) }); state(f, binding, false)
+        f.trigger.addEventListener('click', event => event.preventDefault(), { once: true, capture: true })
+        eq(click(f.trigger), false, 'canceled click'); state(f, binding, false)
+        const fieldset = document.createElement('fieldset'); f.root.before(fieldset); fieldset.append(f.root); fieldset.disabled = true
+        eq(click(f.trigger), true, 'inherited disabled synthetic click'); state(f, binding, false)
+        fieldset.disabled = false; click(f.trigger); state(f, binding, true); list(changes, [true], 'one user notification')
+        binding.destroy(); binding.destroy(); binding.update({ swapped: false, disabled: true }); binding.update({ disabled: true, animate: true }); click(f.trigger)
+        state(f, binding, true); eq(f.trigger.disabled, false, 'destroyed update ignored'); eq(f.root.hasAttribute('data-animate'), false, 'destroyed update cannot enable motion'); list(changes, [true], 'retired owner silent')
+        break
+      }
+      case 'owned animations are replaced and canceled without canceling application animations': {
+        const f = fixture(), binding = f.mount({ animate: true })
+        eq(animations(f).length, 0, 'mount has no animation')
+        const external = f.first.animate([{ opacity: 1 }, { opacity: 0.8 }], { duration: 60000 })
+        binding.setSwapped(true); state(f, binding, true)
+        const retired = animations(f); eq(retired.length, 2, 'only moving panels animate')
+        retired.forEach(animation => eq(animation.effect.getTiming().duration, 5000, 'seconds token'))
+        binding.setSwapped(true); eq(animations(f).length, retired.length, 'same value retains animation count'); eq(animations(f).every(animation => retired.includes(animation)), true, 'same value does not restart motion')
+        // Finish/cancel events from a prior animation may arrive after a new swap.
+        for (const animation of retired) { animation.pause(); animation.currentTime = 2500 }
+        retired[0].cancel(); binding.setSwapped(false); state(f, binding, false)
+        await frames(); eq(animations(f).length, 2, 'replacement animations remain owned')
+        binding.update({ animate: false }); eq(animations(f).length, 0, 'disabling motion cancels owned animations')
+        eq(f.first.getAnimations().includes(external), true, 'external animation survives')
+        f.root.style.setProperty('--palm-motion-duration-normal', '1250ms')
+        binding.update({ animate: true }); binding.setSwapped(true)
+        eq(animations(f).length, 2, 'motion resumed'); animations(f).forEach(animation => eq(animation.effect.getTiming().duration, 1250, 'milliseconds token'))
+        binding.destroy(); eq(animations(f).length, 0, 'destroy cancels replacement animations')
+        eq(f.first.getAnimations().includes(external), true, 'destroy preserves application animation')
+        break
+      }
+      default: throw new Error('Unknown swap scenario: ' + name)
+    }
+  } finally { for (const binding of bindings.reverse()) binding.destroy(); sandbox.remove() }
+}
+
+for (const name of [
+  'reentrant blur reverses a swap without leaving stale order or notifications',
+  'replacement mounted during blur owns the final DOM and later actions',
+  'disabling a focused trigger during update cannot overwrite a newer revision',
+  'initial options and input gates preserve state without duplicate notification',
+  'owned animations are replaced and canceled without canceling application animations',
+]) {
+  test(name, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.goto('/tests/browser/fixture.html')
+    await page.evaluate(runSwapCase, name)
+  })
+}
