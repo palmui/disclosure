@@ -42,7 +42,17 @@ function render({root,trigger,panel}:DisclosureElements,open:boolean){
 }
 /** Restore focus to a usable trigger; a programmatically focusable host is the fallback. */
 export function focusDisclosureTrigger(trigger:HTMLButtonElement|null,root:HTMLElement){
-  if(trigger&&!disabled(trigger)&&!trigger.closest('[hidden],[inert]')){trigger.focus({preventScroll:true});return}
+  if(trigger&&!disabled(trigger)&&!trigger.closest('[hidden],[inert]')){
+    const tree=trigger.getRootNode() as Document|ShadowRoot
+    const before=tree.activeElement
+    let focused=false
+    const accepted=()=>{focused=true}
+    trigger.addEventListener('focus',accepted,{capture:true,once:true})
+    try{trigger.focus({preventScroll:true})}finally{trigger.removeEventListener('focus',accepted,true)}
+    // CSS-hidden or otherwise unfocusable triggers need the host fallback.
+    // Do not override a focus change made synchronously by the application.
+    if(focused||tree.activeElement!==before||tree.activeElement===trigger)return
+  }
   if(!root.hasAttribute('tabindex'))root.tabIndex=-1
   root.focus({preventScroll:true})
 }
