@@ -32,13 +32,21 @@ function own({root,trigger,panel}:DisclosureElements){
 function release({root,trigger,panel}:DisclosureElements){
   mounted.delete(root);triggers.delete(trigger);panels.delete(panel)
 }
-function render({root,trigger,panel}:DisclosureElements,open:boolean){
+function render({root,trigger,panel}:DisclosureElements,open:boolean,isCurrent:()=>boolean){
+  // Attribute writes can synchronously invoke custom-element reactions. Stop
+  // the retired render immediately if a newer transition or owner takes over.
+  if(!isCurrent())return false
   root.toggleAttribute('data-open',open)
+  if(!isCurrent())return false
   trigger.setAttribute('aria-expanded',String(open))
+  if(!isCurrent())return false
   trigger.setAttribute('aria-controls',panel.id)
+  if(!isCurrent())return false
   panel.inert=!open
+  if(!isCurrent())return false
   if(open)panel.removeAttribute('aria-hidden')
   else panel.setAttribute('aria-hidden','true')
+  return isCurrent()
 }
 /** Restore focus to a usable trigger; a programmatically focusable host is the fallback. */
 export function focusDisclosureTrigger(trigger:HTMLButtonElement|null,root:HTMLElement){
@@ -66,8 +74,7 @@ export function mountCollapsible(root: HTMLElement, trigger: HTMLButtonElement, 
     const focused=!next&&panel.contains((panel.getRootNode() as Document|ShadowRoot).activeElement)
     open=next
     const current=++revision
-    render(elements,open)
-    if(focused)focusDisclosureTrigger(trigger,root)
+    if(render(elements,open,()=>!destroyed&&revision===current)&&focused)focusDisclosureTrigger(trigger,root)
     return current
   }
   function click(event:MouseEvent){
@@ -78,8 +85,7 @@ export function mountCollapsible(root: HTMLElement, trigger: HTMLButtonElement, 
   own(elements)
   try{
     const focused=!open&&panel.contains((panel.getRootNode() as Document|ShadowRoot).activeElement)
-    render(elements,open)
-    if(focused)focusDisclosureTrigger(trigger,root)
+    if(render(elements,open,()=>!destroyed&&revision===0)&&focused)focusDisclosureTrigger(trigger,root)
     trigger.addEventListener('click',click)
   }catch(error){release(elements);throw error}
   return {get open(){return open},setOpen:apply,destroy(){if(destroyed)return;destroyed=true;trigger.removeEventListener('click',click);release(elements)}}
@@ -111,12 +117,13 @@ export function mountAccordion(root:HTMLElement,sections:readonly AccordionSecti
   let open=[...openValues(items,options.open??items.filter(s=>s.trigger.getAttribute('aria-expanded')==='true').map(s=>s.value),multiple)]
   let destroyed=false,revision=0
   const cleanup:(()=>void)[]=[]
-  function reconcile(){
+  function reconcile(ticket:number){
+    const isCurrent=()=>!destroyed&&revision===ticket
     const active=(root.getRootNode() as Document|ShadowRoot).activeElement
     const closing=items.find(section=>!open.includes(section.value)&&section.panel.contains(active))
     const expanded=new Set(open)
-    for(const section of items)render(section,expanded.has(section.value))
-    if(closing){
+    for(const section of items)if(!render(section,expanded.has(section.value),isCurrent))return
+    if(closing&&isCurrent()){
       const fallback=disabled(closing.trigger)?items.find(s=>!disabled(s.trigger))?.trigger??null:closing.trigger
       focusDisclosureTrigger(fallback,root)
     }
@@ -127,7 +134,7 @@ export function mountAccordion(root:HTMLElement,sections:readonly AccordionSecti
     if(normalized.length===open.length&&normalized.every((value,index)=>value===open[index]))return
     open=normalized
     const ticket=++revision
-    reconcile()
+    reconcile(ticket)
     return ticket
   }
   function keyboard(event:KeyboardEvent){
@@ -160,7 +167,7 @@ export function mountAccordion(root:HTMLElement,sections:readonly AccordionSecti
       cleanup.push(()=>section.trigger.removeEventListener('click',click))
     }
     root.addEventListener('keydown',keyboard);cleanup.push(()=>root.removeEventListener('keydown',keyboard))
-    reconcile()
+    reconcile(revision)
   }catch(error){destroy();throw error}
   return {get open(){return [...open]},setOpen:apply,destroy}
 }
