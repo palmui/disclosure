@@ -48,19 +48,22 @@ function render({root,trigger,panel}:DisclosureElements,open:boolean,isCurrent:(
   else panel.setAttribute('aria-hidden','true')
   return isCurrent()
 }
+/** A focus attempt is accepted even if the application redirects it synchronously. */
+function tryFocusTrigger(trigger:HTMLButtonElement,options?:FocusOptions){
+  const tree=trigger.getRootNode() as Document|ShadowRoot
+  const document=trigger.ownerDocument
+  const before=tree.activeElement,beforeDocument=document.activeElement
+  let focused=false
+  const accepted=(event:Event)=>{if(event.target===trigger)focused=true}
+  // Observe before target handlers, including a handler that redirects back
+  // to the previous control and stops propagation at the target.
+  tree.addEventListener('focus',accepted,true)
+  try{trigger.focus(options)}finally{tree.removeEventListener('focus',accepted,true)}
+  return focused||tree.activeElement===trigger||tree.activeElement!==before||document.activeElement!==beforeDocument
+}
 /** Restore focus to a usable trigger; a programmatically focusable host is the fallback. */
 export function focusDisclosureTrigger(trigger:HTMLButtonElement|null,root:HTMLElement){
-  if(trigger&&!disabled(trigger)&&!trigger.closest('[hidden],[inert]')){
-    const tree=trigger.getRootNode() as Document|ShadowRoot
-    const before=tree.activeElement
-    let focused=false
-    const accepted=()=>{focused=true}
-    trigger.addEventListener('focus',accepted,{capture:true,once:true})
-    try{trigger.focus({preventScroll:true})}finally{trigger.removeEventListener('focus',accepted,true)}
-    // CSS-hidden or otherwise unfocusable triggers need the host fallback.
-    // Do not override a focus change made synchronously by the application.
-    if(focused||tree.activeElement!==before||tree.activeElement===trigger)return
-  }
+  if(trigger&&!disabled(trigger)&&!trigger.closest('[hidden],[inert]')&&tryFocusTrigger(trigger,{preventScroll:true}))return
   if(!root.hasAttribute('tabindex'))root.tabIndex=-1
   root.focus({preventScroll:true})
 }
@@ -138,12 +141,21 @@ export function mountAccordion(root:HTMLElement,sections:readonly AccordionSecti
     return ticket
   }
   function keyboard(event:KeyboardEvent){
-    if(event.defaultPrevented||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return
+    if(destroyed||event.defaultPrevented||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return
     const enabled=items.filter(s=>!disabled(s.trigger))
     const index=enabled.findIndex(s=>s.trigger===event.target)
-    const next=nextDisclosureIndex(enabled.length,index,event.key)
+    let next=nextDisclosureIndex(enabled.length,index,event.key)
     if(next===undefined)return
-    event.preventDefault();enabled[next]?.trigger.focus()
+    event.preventDefault()
+    const step=event.key==='ArrowUp'||event.key==='End'?-1:1
+    // Native disabled state alone cannot identify CSS-hidden, inert or
+    // otherwise unfocusable buttons. Try the actual destinations in order,
+    // at most once each, without overriding an application focus decision.
+    for(let attempt=0;attempt<enabled.length&&!destroyed;attempt++){
+      const trigger=enabled[next]?.trigger
+      if(trigger&&!disabled(trigger)&&tryFocusTrigger(trigger))return
+      next=(next+step+enabled.length)%enabled.length
+    }
   }
   function destroy(){
     if(destroyed)return
