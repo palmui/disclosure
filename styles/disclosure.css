@@ -25,6 +25,7 @@
   color: inherit;
   background: transparent;
   text-align: start;
+  overflow-wrap: anywhere;
   font: var(--palm-font-weight-medium) var(--palm-font-size-md)/var(--palm-font-leading-body) var(--palm-font-family-sans);
 }
 
@@ -59,7 +60,6 @@
 
 .palm-ui-accordion:is([data-variant="divided"], [data-variant="plus"]) > .palm-ui-collapsible > .palm-ui-disclosure__heading > .palm-ui-disclosure__trigger {
   min-block-size: max(var(--palm-control-height), var(--palm-control-height-md));
-  overflow-wrap: anywhere;
 }
 
 .palm-ui-accordion:is([data-variant="plus"], [data-variant="circular"]) > .palm-ui-collapsible > .palm-ui-disclosure__heading > .palm-ui-disclosure__trigger:hover {
@@ -73,7 +73,6 @@
 .palm-ui-accordion[data-variant="circular"] > .palm-ui-collapsible > .palm-ui-disclosure__heading > .palm-ui-disclosure__trigger {
   min-block-size: var(--palm-control-height-lg);
   padding-inline: 0;
-  overflow-wrap: anywhere;
 }
 
 .palm-ui-accordion[data-variant="circular"] > .palm-ui-collapsible > .palm-ui-disclosure__heading .palm-ui-disclosure__indicator-frame {
