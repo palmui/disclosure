@@ -18,7 +18,7 @@ class Element extends EventTarget {
   focus() { this.ownerDocument.activeElement=this }
 }
 function fixture(){
-  const root=new Element(), doc={activeElement:null}
+  const root=new Element(), doc=Object.assign(new EventTarget(), {activeElement:null})
   root.ownerDocument=doc
   const sections=['a','b','c'].map(value=>{
     const host=new Element(), trigger=new Element(), panel=new Element()
