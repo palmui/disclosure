@@ -1,6 +1,6 @@
 import { test } from './coverage-fixture.mjs'
 
-async function runResourceCase(name) {
+async function runResourceCase({name, geometry}) {
   const { mountSwapPanel } = await import('/dist/swap-panel.js')
   const sandbox = document.createElement('section'); document.body.append(sandbox)
   const bindings = []
@@ -9,7 +9,7 @@ async function runResourceCase(name) {
     if (!Object.is(actual, expected)) throw new Error(message + ': expected ' + expected + ', got ' + actual)
   }
   function near(actual, expected, message) {
-    if (Math.abs(actual - expected) > 0.5) throw new Error(message + ': expected ' + expected + ', got ' + actual)
+    if (!Number.isFinite(actual) || !Number.isFinite(expected) || Math.abs(actual - expected) > 0.5) throw new Error(message + ': expected ' + expected + ', got ' + actual)
   }
   function fixture() {
     const root = document.createElement('div'); root.style.cssText = 'display:flex;gap:8px;width:340px;direction:ltr'
@@ -31,6 +31,20 @@ async function runResourceCase(name) {
     const order = swapped ? [f.second, f.action, f.first] : f.parts
     eq(f.root.children.length, 3, 'three parts retained')
     for (const [index, node] of order.entries()) eq(f.root.children[index], node, 'DOM order ' + index)
+  }
+  function geometryFixture({axis, mode, outer, host: hostStyle, inner, root: rootStyle}) {
+    const f = fixture()
+    const wrapper = document.createElement('div'), host = document.createElement('div'), container = document.createElement('div')
+    const tree = mode === 'document' ? host : host.attachShadow({mode})
+    for (const [node, style] of [[wrapper, outer], [host, hostStyle], [container, inner]]) {
+      node.style.cssText = 'display:block;width:340px;height:340px;transform-origin:left top;' + (style ?? '')
+    }
+    f.root.style.cssText = 'display:flex;align-items:flex-start;gap:8px;width:340px;height:340px;direction:ltr;transform-origin:left top;flex-direction:' + axis + ';' + (rootStyle ?? '')
+    for (const [part, size] of [[f.first, 88], [f.action, 48], [f.second, 160]]) {
+      part.style.cssText = 'flex:none;width:' + (axis === 'row' ? size : 40) + 'px;height:' + (axis === 'column' ? size : 40) + 'px'
+    }
+    sandbox.append(wrapper); wrapper.append(host); tree.append(container); container.append(f.root)
+    return f
   }
   function observe(target, event) {
     const add = target.addEventListener, remove = target.removeEventListener, live = new Map()
@@ -77,13 +91,55 @@ async function runResourceCase(name) {
         eq(changes.length, 0, 'programmatic swap is silent')
         break
       }
+      case 'scaled geometry': {
+        const f = geometryFixture(geometry), changes = [], binding = f.mount({ animate: true, onChange: value => changes.push(value) })
+        f.root.style.setProperty('--palm-motion-duration-normal', '4s')
+        f.root.style.setProperty('--palm-motion-easing-standard', 'linear')
+        const rect = node => { const {left, top, width, height} = node.getBoundingClientRect(); return {left, top, width, height} }
+        const checkRect = (actual, expected, message) => {
+          for (const key of ['left', 'top', 'width', 'height']) near(actual[key], expected[key], message + ' ' + key)
+        }
+        const finalGeometry = swapped => {
+          const order = swapped ? [f.second, f.action, f.first] : f.parts
+          const rootRect = rect(f.root)
+          const extents = new Map([[f.first, 88], [f.action, 48], [f.second, 160]])
+          let start = 0
+          for (const part of order) {
+            const size = extents.get(part)
+            const row = geometry.axis === 'row'
+            checkRect(rect(part), {
+              left: rootRect.left + (row ? start * geometry.sx : 0),
+              top: rootRect.top + (row ? 0 : start * geometry.sy),
+              width: (row ? size : 40) * geometry.sx,
+              height: (row ? 40 : size) * geometry.sy,
+            }, 'settled slot')
+            start += size + 8
+          }
+        }
+        finalGeometry(false)
+        for (const swapped of [true, false]) {
+          const previous = new Map(f.parts.map(part => [part, rect(part)]))
+          binding.setSwapped(swapped); state(f, binding, swapped)
+          const motion = owned(f)
+          if (geometry.reduced || geometry.singular) {
+            eq(motion.length, 0, 'unavailable motion does not animate')
+          } else {
+            eq(motion.length, 3, 'all three unequal parts animate')
+            for (const animation of motion) { animation.pause(); animation.currentTime = 0 }
+            for (const part of f.parts) checkRect(rect(part), previous.get(part), 'first frame retains old geometry')
+            for (const animation of motion) animation.finish()
+          }
+          finalGeometry(swapped); eq(changes.length, 0, 'programmatic swap is silent')
+        }
+        break
+      }
       case 'zero duration and unsupported easing do not prevent state or user changes': {
         const f = fixture(), changes = [], binding = f.mount({ animate: true, onChange: value => changes.push(value) })
         f.root.style.setProperty('--palm-motion-duration-normal', '0ms')
         click(f.trigger); state(f, binding, true); eq(owned(f).length, 0, 'zero duration does not animate')
         f.root.style.setProperty('--palm-motion-duration-normal', '4s')
         f.root.style.setProperty('--palm-motion-easing-standard', 'not-an-easing')
-        click(f.trigger); state(f, binding, false)
+        click(f.trigger); state(f, binding, false); eq(owned(f).length, 0, 'unsupported easing does not animate')
         f.root.style.setProperty('--palm-motion-easing-standard', 'linear')
         click(f.trigger); state(f, binding, true); eq(owned(f).length, 3, 'valid motion works after unsupported easing')
         for (const animation of owned(f)) eq(animation.effect.getTiming().easing, 'linear', 'consumer easing applied')
@@ -143,6 +199,23 @@ for (const name of [
   test(name, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     await page.goto('/tests/browser/fixture.html')
-    await page.evaluate(runResourceCase, name)
+    await page.evaluate(runResourceCase, {name})
+  })
+}
+
+const geometryScenarios = [
+  {label: 'scale .5', outer: 'transform:scale(.5)', sx: .5, sy: .5},
+  {label: 'scale 1', outer: 'transform:scale(1)', sx: 1, sy: 1},
+  {label: 'scale 1.5', outer: 'transform:scale(1.5)', sx: 1.5, sy: 1.5},
+  {label: 'nested nonuniform transforms', outer: 'transform:scale(.5,1.5)', host: 'transform:scale(2,.5)', inner: 'transform:translate(12px,4px) scale(1.25,2)', root: 'transform:scale(.8,1.2)', sx: 1, sy: 1.8},
+  {label: 'individual CSS scale', outer: 'scale:50% 150%', inner: 'transform:scale(1.25,.8)', sx: .625, sy: 1.2},
+  {label: 'reduced motion in scaled ancestor', outer: 'transform:scale(.5,1.5)', sx: .5, sy: 1.5, reduced: true},
+  {label: 'non-invertible scale', outer: 'transform:scale(0,1.5)', sx: 0, sy: 1.5, singular: true},
+]
+for (const mode of ['document', 'open', 'closed']) for (const axis of ['row', 'column']) for (const scenario of geometryScenarios) {
+  test(`SwapPanel ${mode} ${axis} ${scenario.label}: visual geometry and real DOM order`, async ({page}) => {
+    await page.emulateMedia({reducedMotion:scenario.reduced?'reduce':'no-preference'})
+    await page.goto('/tests/browser/fixture.html')
+    await page.evaluate(runResourceCase, {name:'scaled geometry',geometry:{...scenario, mode, axis}})
   })
 }

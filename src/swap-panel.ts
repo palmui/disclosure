@@ -20,6 +20,40 @@ export interface SwapPanelBinding {
   destroy():void;
 }
 const roots=new WeakMap<HTMLElement,()=>void>();
+
+function composedParent(element:Element):Element|null {
+  if(element.assignedSlot)return element.assignedSlot;
+  if(element.parentElement)return element.parentElement;
+  const tree=element.getRootNode();
+  return 'host' in tree?(tree as ShadowRoot).host:null;
+}
+
+/** Recover local translation units from viewport geometry for axis-aligned scales. */
+function motionScale(root:HTMLElement,view:Window&typeof globalThis):{x:number;y:number}|undefined {
+  let x=1,y=1;
+  for(let element:Element|null=root;element;element=composedParent(element)){
+    const style=view.getComputedStyle(element);
+    // These boxes do not participate in CSS transforms.
+    if(style.display==='contents'||style.display==='inline')continue;
+    // Keep the existing viewport-delta behavior for non-axis-aligned geometry.
+    // Rotation, skew, perspective and CSS zoom are not part of this FLIP contract.
+    if((style.rotate&&style.rotate!=='none')||(style.perspective&&style.perspective!=='none'))return {x:1,y:1};
+    if(style.transform&&style.transform!=='none'){
+      if(typeof view.DOMMatrixReadOnly!=='function')return {x:1,y:1};
+      const matrix=new view.DOMMatrixReadOnly(style.transform);
+      if(!matrix.is2D||matrix.b!==0||matrix.c!==0)return {x:1,y:1};
+      x*=matrix.a;y*=matrix.d;
+    }
+    if(style.scale&&style.scale!=='none'){
+      const factors=style.scale.split(/\s+/).map(value=>value.endsWith('%')?Number(value.slice(0,-1))/100:Number(value));
+      const sx=factors[0]??1,sy=factors[1]??sx;
+      x*=sx;y*=sy;
+    }
+  }
+  // A collapsed transform has no usable inverse. Commit layout without motion.
+  return Number.isFinite(x)&&Number.isFinite(y)&&x!==0&&y!==0?{x,y}:undefined;
+}
+
 /** Coordinate the caller's existing nodes without replacing their controls or state. */
 export function mountSwapPanel(elements:SwapPanelElements,initial:SwapPanelOptions={}):SwapPanelBinding {
   const {root,first,action,second,trigger}=elements;
@@ -85,10 +119,14 @@ export function mountSwapPanel(elements:SwapPanelElements,initial:SwapPanelOptio
     const ms=duration(style?.getPropertyValue('--palm-motion-duration-normal')??'');
     const easing=style?.getPropertyValue('--palm-motion-easing-standard').trim()||'ease';
     if(!(ms>0))return;
+    const scale=view?motionScale(root,view):{x:1,y:1};
+    if(!scale)return;
     for(const node of parts){
       const previous=before.get(node)!,next=node.getBoundingClientRect();
-      const x=previous.x-next.x,y=previous.y-next.y;
-      if(Math.abs(x)<.1&&Math.abs(y)<.1)continue;
+      const dx=previous.x-next.x,dy=previous.y-next.y;
+      if(Math.abs(dx)<.1&&Math.abs(dy)<.1)continue;
+      const x=dx/scale.x,y=dy/scale.y;
+      if(!Number.isFinite(x)||!Number.isFinite(y))continue;
       try{
         const animation=node.animate([{transform:'translate('+x+'px,'+y+'px)'},{transform:'translate(0,0)'}],{duration:ms,easing});
         animation.id='palm-ui-swap-panel';
