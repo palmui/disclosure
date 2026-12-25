@@ -28,6 +28,19 @@ function composedParent(element:Element):Element|null {
   return 'host' in tree?(tree as ShadowRoot).host:null;
 }
 
+/** Do not recover a displaced control over a newer focus in an enclosing tree. */
+function canRestoreFocus(root:HTMLElement):boolean {
+  if(!root.isConnected)return false;
+  const document=root.ownerDocument;
+  let tree=root.getRootNode() as Document|ShadowRoot;
+  for(;;){
+    const active=tree.activeElement;
+    if(active&&active!==document.body&&active!==document.documentElement)return false;
+    if(!('host' in tree))return true;
+    tree=tree.host.getRootNode() as Document|ShadowRoot;
+  }
+}
+
 /** Recover local translation units from viewport geometry for axis-aligned scales. */
 function motionScale(root:HTMLElement,view:Window&typeof globalThis):{x:number;y:number}|undefined {
   let x=1,y=1;
@@ -113,7 +126,7 @@ export function mountSwapPanel(elements:SwapPanelElements,initial:SwapPanelOptio
         if(reconcileIfSuperseded(ticket))break;
       }
     }
-    if(!destroyed&&restore&&root.contains(focus)&&(tree.activeElement===document.body||!tree.activeElement))(focus as HTMLElement).focus({preventScroll:true});
+    if(!destroyed&&restore&&root.contains(focus)&&canRestoreFocus(root))(focus as HTMLElement).focus({preventScroll:true});
     if(!before||destroyed||ticket!==revision||!canAnimate())return;
     const style=view?.getComputedStyle(root);
     const ms=duration(style?.getPropertyValue('--palm-motion-duration-normal')??'');
