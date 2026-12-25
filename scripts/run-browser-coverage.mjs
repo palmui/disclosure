@@ -10,7 +10,9 @@ const outputRoot = resolve('coverage/browser');
 await rm(outputRoot, { recursive: true, force: true });
 const cli = require.resolve('@playwright/test/cli');
 const run = spawnSync(process.execPath, [
-  cli, 'test', ...["tests/browser/binding.spec.mjs","tests/browser/swap.spec.mjs"], '--output=' + resultRoot,
+  // Use the same config-driven discovery as test:browser so new contract suites
+  // are included without maintaining a separate list of files.
+  cli, 'test', '--output=' + resultRoot,
 ], {
   env: { ...process.env, PALMUI_BROWSER_COVERAGE: '1' },
   stdio: 'inherit',
