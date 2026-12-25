@@ -8,12 +8,21 @@ async function runSwapCase(name) {
     if (!Object.is(actual, expected)) throw new Error(message + ': expected ' + expected + ', got ' + actual)
   }
   const list = (actual, expected, message) => eq(JSON.stringify(actual), JSON.stringify(expected), message)
-  function fixture(mode = 'document', rootTag = 'div') {
+  const partTag = 'palm-test-swap-part'
+  if (!customElements.get(partTag)) customElements.define(partTag, class extends HTMLElement {
+    connectedCallback() {
+      const reconnect = this.onReconnect
+      delete this.onReconnect
+      reconnect?.()
+    }
+  })
+  function fixture(mode = 'document', rootTag = 'div', reactiveParts = false) {
     const host = document.createElement('div'); sandbox.append(host)
     const tree = mode === 'document' ? host : host.attachShadow({ mode })
     const root = document.createElement(rootTag); root.style.cssText = 'display:flex;gap:8px;width:340px'
     root.style.setProperty('--palm-motion-duration-normal', '5s')
-    const first = document.createElement('div'), action = document.createElement('div'), second = document.createElement('div')
+    const part = () => document.createElement(reactiveParts ? partTag : 'div')
+    const first = part(), action = part(), second = part()
     for (const part of [first, action, second]) part.style.cssText = 'width:100px;flex:none'
     const a = document.createElement('input'), b = document.createElement('input'), trigger = document.createElement('button')
     a.value = 'first value'; b.value = 'second value'; trigger.textContent = 'Swap'
@@ -39,28 +48,42 @@ async function runSwapCase(name) {
   const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
   try {
     switch (name) {
-      case 'reentrant blur reverses a swap without leaving stale order or notifications': {
+      case 'reentrant DOM connection reverses a swap without leaving stale order or notifications': {
         for (const mode of ['document', 'open', 'closed']) for (const target of ['b', 'trigger']) {
-          const f = fixture(mode), changes = [], binding = f.mount({ animate: false, onChange: value => changes.push(value) })
-          let calls = 0
+          const f = fixture(mode, 'div', true), changes = [], binding = f.mount({ animate: false, onChange: value => changes.push(value) })
+          let reaction
           f[target].focus(); eq(active(f), f[target], 'moving control initially focused')
-          f[target].addEventListener('blur', () => { calls++; binding.setSwapped(false) }, { once: true })
-          click(f.trigger); eq(calls, 1, 'native blur callback ran'); state(f, binding, false)
-          list(changes, [], 'superseded user notification suppressed')
+          const part = target === 'b' ? f.second : f.action
+          // Moving a connected custom element invokes its connection reaction
+          // during insertBefore, independently of native focus-event delivery.
+          part.onReconnect = () => {
+            reaction = { index: Array.from(f.root.children).indexOf(part), swapped: binding.swapped }
+            binding.setSwapped(false)
+          }
+          click(f.trigger)
+          eq(reaction?.index, target === 'b' ? 0 : 1, 'reaction ran at the intended DOM move')
+          eq(reaction?.swapped, true, 'reaction interrupted an active swap')
+          state(f, binding, false); list(changes, [], 'superseded user notification suppressed')
           eq(active(f), f[target], 'focus restored after latest order')
           click(f.trigger); state(f, binding, true); list(changes, [true], 'next user action notifies once')
           binding.destroy(); f.host.remove()
         }
         break
       }
-      case 'replacement mounted during blur owns the final DOM and later actions': {
-        for (const target of ['b', 'trigger']) {
-          const f = fixture(), oldChanges = [], newChanges = [], binding = f.mount({ animate: false, onChange: value => oldChanges.push(value) })
-          let replacement, calls = 0
-          f[target].focus(); f[target].addEventListener('blur', () => {
-            calls++; binding.destroy(); replacement = f.mount({ swapped: false, animate: false, onChange: value => newChanges.push(value) })
-          }, { once: true })
-          click(f.trigger); eq(calls, 1, 'replacement callback ran'); eq(Boolean(replacement), true, 'replacement mounted')
+      case 'replacement mounted during a DOM connection owns the final DOM and later actions': {
+        for (const mode of ['document', 'open', 'closed']) for (const target of ['b', 'trigger']) {
+          const f = fixture(mode, 'div', true), oldChanges = [], newChanges = [], binding = f.mount({ animate: false, onChange: value => oldChanges.push(value) })
+          let replacement, reaction
+          f[target].focus(); eq(active(f), f[target], 'moving control initially focused')
+          const part = target === 'b' ? f.second : f.action
+          part.onReconnect = () => {
+            reaction = { index: Array.from(f.root.children).indexOf(part), swapped: binding.swapped }
+            binding.destroy(); replacement = f.mount({ swapped: false, animate: false, onChange: value => newChanges.push(value) })
+          }
+          click(f.trigger)
+          eq(reaction?.index, target === 'b' ? 0 : 1, 'replacement interrupted the intended DOM move')
+          eq(reaction?.swapped, true, 'retired owner was swapping')
+          eq(Boolean(replacement), true, 'replacement mounted')
           state(f, replacement, false); list(oldChanges, [], 'retired owner does not notify'); list(newChanges, [], 'replacement mount is silent')
           binding.setSwapped(false); binding.destroy(); state(f, replacement, false)
           click(f.trigger); state(f, replacement, true); list(newChanges, [true], 'only new owner handles click')
@@ -68,26 +91,58 @@ async function runSwapCase(name) {
         }
         break
       }
-      case 'disabling a focused trigger during update cannot overwrite a newer revision': {
-        const f = fixture(), changes = [], binding = f.mount({ animate: false, onChange: value => changes.push(value) })
-        let calls = 0
-        f.trigger.focus(); f.trigger.addEventListener('blur', () => { calls++; binding.update({ swapped: false, disabled: false }); f.outside.focus() }, { once: true })
-        // Native blur can occur during the DOM move or on focus reconciliation.
-        // The contract is the final state, not the browser's intermediate mutation count.
-        binding.update({ swapped: true, disabled: true })
-        await frames()
-        eq(calls, 1, 'native disabled blur ran'); state(f, binding, false)
-        eq(f.trigger.disabled, false, 'latest disabled value wins'); eq(active(f), f.outside, 'application focus retained')
-        list(changes, [], 'programmatic changes silent')
-        const other = fixture(), old = other.mount({ swapped: true, animate: false })
-        let replacement, remounts = 0
-        other.trigger.focus(); other.trigger.addEventListener('blur', () => {
-          remounts++; old.destroy(); replacement = other.mount({ swapped: false, disabled: false, animate: false })
+      case 'disabling and reordering a focused trigger cannot overwrite a newer revision': {
+        for (const mode of ['document', 'open', 'closed']) {
+          const f = fixture(mode, 'div', true), changes = [], binding = f.mount({ animate: false, onChange: value => changes.push(value) })
+          let reaction
+          f.trigger.focus(); eq(active(f), f.trigger, 'trigger initially focused')
+          f.action.onReconnect = () => {
+            reaction = { disabled: f.trigger.disabled, swapped: binding.swapped, index: Array.from(f.root.children).indexOf(f.action) }
+            binding.update({ swapped: false, disabled: false }); f.outside.focus()
+          }
+          binding.update({ swapped: true, disabled: true })
+          await frames()
+          eq(reaction?.disabled, true, 'reaction saw the disabled trigger')
+          eq(reaction?.swapped, true, 'reaction interrupted an active swap')
+          eq(reaction?.index, 1, 'reaction ran at the action move')
+          state(f, binding, false); eq(f.trigger.disabled, false, 'latest disabled value wins')
+          eq(active(f), f.outside, 'application focus retained'); list(changes, [], 'programmatic changes silent')
+          binding.destroy(); f.host.remove()
+        }
+        break
+      }
+      case 'disabling without a reorder allows native focus loss and replacement ownership': {
+        const f = fixture(), oldChanges = [], newChanges = [], old = f.mount({ swapped: true, animate: false, onChange: value => oldChanges.push(value) })
+        let replacement
+        f.trigger.focus(); eq(active(f), f.trigger, 'trigger initially focused')
+        f.trigger.addEventListener('blur', () => {
+          old.destroy(); replacement = f.mount({ swapped: false, disabled: false, animate: false, onChange: value => newChanges.push(value) })
+          f.outside.focus()
         }, { once: true })
         old.update({ disabled: true })
-        await frames()
-        eq(remounts, 1, 'attribute-only update caused native blur'); eq(Boolean(replacement), true, 'new owner mounted')
-        state(other, replacement, false); eq(other.trigger.disabled, false, 'new owner disabled value wins')
+        // A disabled-only update can reconcile native focus asynchronously.
+        // Wait for the resulting ownership, not a synchronous event count.
+        for (let i = 0; i < 30 && !replacement; i++) await frames()
+        eq(Boolean(replacement), true, 'new owner mounted after focus loss')
+        state(f, replacement, false); eq(f.trigger.disabled, false, 'new owner disabled value wins')
+        eq(active(f), f.outside, 'application focus retained')
+        old.setSwapped(true); old.destroy(); state(f, replacement, false)
+        list(oldChanges, [], 'retired owner is silent'); list(newChanges, [], 'replacement mount is silent')
+        click(f.trigger); state(f, replacement, true); list(newChanges, [true], 'replacement handles the next action')
+        break
+      }
+      case 'native reparenting preserves focus and order without requiring a blur event': {
+        for (const mode of ['document', 'open', 'closed']) for (const target of ['b', 'trigger']) {
+          const f = fixture(mode), changes = [], binding = f.mount({ animate: false, onChange: value => changes.push(value) })
+          f[target].focus(); eq(active(f), f[target], 'moving control initially focused')
+          click(f.trigger); await frames()
+          state(f, binding, true); eq(active(f), f[target], 'focus retained on moved control')
+          list(changes, [true], 'accepted user swap notified once')
+          click(f.trigger); await frames()
+          state(f, binding, false); eq(active(f), f[target], 'focus retained on reverse swap')
+          list(changes, [true, false], 'reverse swap notified once')
+          binding.destroy(); f.host.remove()
+        }
         break
       }
       case 'synchronous attribute reaction supersedes the transition before any panel moves': {
@@ -159,9 +214,11 @@ async function runSwapCase(name) {
 }
 
 for (const name of [
-  'reentrant blur reverses a swap without leaving stale order or notifications',
-  'replacement mounted during blur owns the final DOM and later actions',
-  'disabling a focused trigger during update cannot overwrite a newer revision',
+  'reentrant DOM connection reverses a swap without leaving stale order or notifications',
+  'replacement mounted during a DOM connection owns the final DOM and later actions',
+  'disabling and reordering a focused trigger cannot overwrite a newer revision',
+  'disabling without a reorder allows native focus loss and replacement ownership',
+  'native reparenting preserves focus and order without requiring a blur event',
   'synchronous attribute reaction supersedes the transition before any panel moves',
   'initial options and input gates preserve state without duplicate notification',
   'owned animations are replaced and canceled without canceling application animations',
